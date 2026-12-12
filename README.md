@@ -95,6 +95,22 @@ public Dictionary<TextSource, LogSourceConfig> LogConfigs { get; set; } = new()
 
 Add new values to the enum as needed — unused sources cost nothing.
 
+## DropDownRegistry
+
+Opening a KamiToolKit dropdown reattaches its popup and a full-window collision node to the addon
+root; only `Collapse` undoes that, and `Collapse` does nothing while the dropdown is disabled. A
+window's node tree is internal, so register each dropdown per owner (the window) when it is built:
+
+```csharp
+registry.Register(this, "voice", voiceDropDown);   // DropDownNode<T>
+var result = registry.CollapseOpen(this);          // also collapses disabled ones, re-disabling them
+registry.Forget(this);                             // on setup and finalize, before the nodes go away
+```
+
+`CollapseOpen` returns the collapsed names and the failed ones with a reason; one failure does not
+stop the others. Use one `DropDownRegistry` per plugin. Tests can register a fake
+`IRegisteredDropDown`.
+
 ## Building and tests
 
 ```bash
