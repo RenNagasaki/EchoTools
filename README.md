@@ -25,6 +25,9 @@ Add this repo as a git submodule in your plugin:
 git submodule add https://github.com/RenNagasaki/Echotools.git Echotools
 ```
 
+The GitHub repo mirrors `main` with its full history, fast-forward only, so you can pin the submodule
+pointer to any `main` commit.
+
 Reference the project in your `.csproj`:
 
 ```xml
