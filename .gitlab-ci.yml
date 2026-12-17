@@ -1,14 +1,12 @@
-# GitLab is the primary remote; GitHub (RenNagasaki/Echotools) is a read-only mirror of main with full
-# history, so consumers can pin their submodule pointer to any main commit. Tags are not mirrored.
-# Never `git push --mirror`: it deletes GitHub-only refs.
-# GITHUB_USER / GITHUB_PAT are group-level CI variables. The GitHub path is hardcoded on purpose:
-# GITHUB_USER is the PAT owner, not necessarily the repo owner.
+# GitLab is the origin; GitHub (RenNagasaki/Echotools, .github/about.json) is a full-history mirror of main
+# and its tags, pushed by the shared template of private/claude after a clean privacy gate
+# (rules/github-mirror.md there). Consumers pin their submodule pointer to any main commit.
 
-# Datenschutz-Gate vor dem GitHub-Mirror (Vorlage und Einrichtung: private/claude
-# › tools/ci/privacy-gate.gitlab-ci.yml).
 include:
   - project: private/claude
     file: tools/ci/privacy-gate.gitlab-ci.yml
+  - project: private/claude
+    file: tools/ci/github-mirror.gitlab-ci.yml
   - project: private/claude
     file: tools/ci/github-about.gitlab-ci.yml
 
@@ -16,23 +14,4 @@ stages:
   - privacy
   - mirror
 
-# Datenschutz-Gate: laeuft genau dann, wenn gespiegelt wird (rules wie mirror-to-github),
-# und bricht den Mirror bei einem Verweis auf Person/Infrastruktur ab.
-privacy-gate:
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
 # site-check: not-listed
-mirror-to-github:
-  stage: mirror
-  image: alpine/git:latest
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  variables:
-    GIT_DEPTH: "0"
-    GIT_SUBMODULE_STRATEGY: none
-  script:
-    - git remote add github "https://${GITHUB_USER}:${GITHUB_PAT}@github.com/RenNagasaki/Echotools.git"
-    # Fast-forward only, so a stale pipeline or a rewritten GitLab main fails instead of rewriting GitHub.
-    # MIRROR_FORCE=1 (push option ci.variable) forces once.
-    - git push github "HEAD:refs/heads/$CI_DEFAULT_BRANCH" ${MIRROR_FORCE:+--force}
