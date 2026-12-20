@@ -28,7 +28,7 @@ public unsafe class IconListItemNode : ListButtonNode
     // FFXIV journal-style text colors
     private static readonly Vector4 TitleColor = new(0.49f, 0.32f, 0.23f, 1f);       // 7D523B
     private static readonly Vector4 SubtitleColor = new(0.67f, 0.47f, 0.32f, 1f);     // AB7852
-    private static readonly Vector4 TextOutlineColor = new(1f, 0.95f, 0.91f, 1f);     // FFF3E7
+    private static readonly Vector4 JournalOutlineColor = new(1f, 0.95f, 0.91f, 1f);  // FFF3E7
 
     public IconListItemNode()
     {
@@ -59,7 +59,7 @@ public unsafe class IconListItemNode : ListButtonNode
         LabelNode.Position = new Vector2(TextLeftPadding, TitleYOffset);
         LabelNode.FontSize = 14;
         LabelNode.TextColor = TitleColor;
-        LabelNode.TextOutlineColor = TextOutlineColor;
+        LabelNode.TextOutlineColor = JournalOutlineColor;
 
         // Add subtitle text
         SubtitleNode = new TextNode
@@ -69,7 +69,7 @@ public unsafe class IconListItemNode : ListButtonNode
             FontSize = 12,
             String = "",
             TextColor = SubtitleColor,
-            TextOutlineColor = TextOutlineColor,
+            TextOutlineColor = JournalOutlineColor,
         };
         SubtitleNode.AttachNode(this);
 

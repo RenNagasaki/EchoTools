@@ -15,15 +15,29 @@ stages:
   - privacy
   - mirror
 
-# Tests of the shared release tool (ReleaseTool.Tests); the mirror waits for them.
+# The full check of the project (.claude/verify.js): Echotools.sln built and tested, the release tool included.
+# Dalamud references come from the unpinned dalamud-distrib latest.zip; sha256 and version are logged.
 verify:
   stage: verify
   image: mcr.microsoft.com/dotnet/sdk:10.0
   rules:
     - if: $CI_COMMIT_BRANCH
     - if: $CI_COMMIT_TAG
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+    DALAMUD_HOME: "$CI_PROJECT_DIR/.dalamud/"
   script:
-    - dotnet test ReleaseTool.Tests -c Release
+    - apt-get update -qq && apt-get install -y -qq nodejs unzip > /dev/null
+    - mkdir -p "$DALAMUD_HOME"
+    - curl -fsSL https://goatcorp.github.io/dalamud-distrib/latest.zip -o /tmp/dalamud.zip
+    - sha256sum /tmp/dalamud.zip
+    - unzip -q /tmp/dalamud.zip -d "$DALAMUD_HOME"
+    - grep -o '"Dalamud/[^"]*"' "$DALAMUD_HOME/Dalamud.deps.json" | head -1 || true
+    - node .claude/verify.js
+
+# The gate and the mirror wait for a green full check; github-about (.post) runs only after all stages passed.
+privacy-gate:
+  needs: [verify]
 
 mirror-to-github:
   needs: [verify, privacy-gate]
