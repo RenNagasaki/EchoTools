@@ -1,0 +1,212 @@
+# Release jobs for Dalamud plugins that carry Echotools as the submodule `Echotools` (README.md > Release tool).
+# A plugin tag builds and checks the Release zip, a manual job publishes the GitHub release and writes the
+# pluginmaster testing channel, and a schedule promotes testing to stable after 3 days.
+#
+# Include with a literal full commit SHA equal to the Echotools submodule commit (.echotools-ref-check enforces it):
+#   include:
+#     - project: echotools/echotools
+#       ref: <40-character SHA of the Echotools submodule commit>
+#       file: ci/plugin-release.gitlab-ci.yml
+#
+# Variables the plugin sets:
+#   RELEASE_PLUGIN          InternalName, also the name of <plugin>.dll and <plugin>.json in the zip
+#   RELEASE_SOLUTION        solution to build and test
+#   RELEASE_CSPROJ          plugin csproj (its <Version> must equal the tag)
+#   RELEASE_OUTPUT_DIR      directory with latest.zip and <plugin>.json after the Release build
+#   RELEASE_BUILD_ARGS      extra arguments for dotnet build (may be empty)
+#   RELEASE_TEST_ARGS       extra arguments for dotnet test (may be empty)
+#   RELEASE_CHANGELOG_ARGS  --changelogs <dir> (EN/DE text files) or --changelog <file.md>
+#   RELEASE_CHECKLIST_ARGS  --checklist <file> or empty
+#   ECHOTOOLS_REF           the full SHA of the include ref above
+# The *_ARGS values are expanded unquoted and split at spaces: they must not contain quotes, and no single
+# argument may contain a space.
+# RELEASE_ALSO_STABLE=1, set by the release owner when starting github-release, writes the stable channel too.
+#
+# Jobs compose the hidden jobs below with `extends` or `!reference`; `extends` replaces a whole `script`, so a
+# plugin that adds a step lists `!reference [.plugin-release-build, script]` next to it.
+
+.echotools-ref-check:
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  script:
+    - |
+      if ! printf '%s' "$ECHOTOOLS_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+        echo "ERROR: ECHOTOOLS_REF '$ECHOTOOLS_REF' is not a full 40-character commit SHA."
+        exit 1
+      fi
+      echotools_gitlink="$(git rev-parse HEAD:Echotools)"
+      if [ "$echotools_gitlink" != "$ECHOTOOLS_REF" ]; then
+        echo "ERROR: the Echotools submodule is at $echotools_gitlink, but ECHOTOOLS_REF is $ECHOTOOLS_REF; move both together."
+        exit 1
+      fi
+      if ! grep -Eq "^[[:space:]]*ref:[[:space:]]*[\"']?${ECHOTOOLS_REF}[\"']?[[:space:]]*$" .gitlab-ci.yml; then
+        echo "ERROR: .gitlab-ci.yml has no include line 'ref: $ECHOTOOLS_REF'."
+        exit 1
+      fi
+      echo "Echotools submodule, ECHOTOOLS_REF and include ref agree on $ECHOTOOLS_REF"
+
+.plugin-release-build:
+  stage: release
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  # Starts with the tag pipeline instead of after the mirror; github-release needs both.
+  needs: []
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+  before_script:
+    - apt-get update && apt-get install -y unzip
+    - curl -fL https://goatcorp.github.io/dalamud-distrib/latest.zip -o /tmp/dalamud.zip
+    - mkdir -p /tmp/dalamud && unzip -o /tmp/dalamud.zip -d /tmp/dalamud
+    - export DALAMUD_HOME=/tmp/dalamud
+    - sha256sum /tmp/dalamud.zip
+    - |
+      pwsh -NoProfile -Command '$v = (Get-Item /tmp/dalamud/Dalamud.dll).VersionInfo; "Dalamud " + $v.FileVersion + " (" + $v.ProductVersion + ")"' || echo "Dalamud version not readable"
+  script:
+    - !reference [.echotools-ref-check, script]
+    - dotnet build "$RELEASE_SOLUTION" -c Release $RELEASE_BUILD_ARGS
+    - dotnet test "$RELEASE_SOLUTION" -c Release --no-build $RELEASE_TEST_ARGS
+    - dotnet publish Echotools/ReleaseTool/ReleaseTool.csproj -c Release -o tool
+    - >-
+      dotnet tool/Echotools.ReleaseTool.dll check-inputs
+      --tag "$CI_COMMIT_TAG"
+      --plugin "$RELEASE_PLUGIN"
+      --csproj "$RELEASE_CSPROJ"
+      $RELEASE_CHANGELOG_ARGS
+      $RELEASE_CHECKLIST_ARGS
+      --manifest "$RELEASE_OUTPUT_DIR/$RELEASE_PLUGIN.json"
+      --zip "$RELEASE_OUTPUT_DIR/latest.zip"
+      --env-out release.env
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - $RELEASE_OUTPUT_DIR/latest.zip
+      - tool/
+    reports:
+      dotenv: release.env
+
+# Shell helpers for the pluginmaster clone, shared by github-release and pluginmaster-promote.
+# pm_publish runs an edit command, commits and pushes; a rejected push clones again and redoes it once.
+# The push skips CI: a pipeline started by the token's bot cannot read the pluginmaster's includes,
+# so pm_trigger starts it through a trigger token, which runs as the token's owner.
+.pluginmaster-git:
+  script:
+    - |
+      pm_clone() {
+        if [ -z "$PLUGINMASTER_TRIGGER_TOKEN" ]; then
+          echo "ERROR: PLUGINMASTER_TRIGGER_TOKEN is not set; the pluginmaster mirror could not be started."
+          exit 1
+        fi
+        rm -rf pm
+        git clone -q --depth 1 --branch master "${CI_SERVER_PROTOCOL}://oauth2:${MYDALAMUDPLUGINS_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${PLUGINMASTER_PROJECT}.git" pm
+        git -C pm config user.name "$PM_COMMIT_USER"
+        git -C pm config user.email "ci@example.org"
+      }
+      pm_commit_push() {
+        if [ -z "$(git -C pm status --porcelain)" ]; then
+          echo "pluginmaster unchanged, nothing to push"
+          return 0
+        fi
+        git -C pm add -A && git -C pm commit -q -m "$1" && git -C pm push -q -o ci.skip origin HEAD:master && pm_pushed=1
+      }
+      pm_trigger() {
+        pm_id="$(printf '%s' "$PLUGINMASTER_PROJECT" | sed 's#/#%2F#g')"
+        if curl -sSf -o /dev/null -X POST --form "token=${PLUGINMASTER_TRIGGER_TOKEN}" --form ref=master \
+            "${CI_API_V4_URL}/projects/${pm_id}/trigger/pipeline"; then
+          echo "pluginmaster pipeline started (mirror to GitHub)"
+        else
+          echo "ERROR: pushed, but the pluginmaster pipeline did not start; run it by hand on master."
+          return 1
+        fi
+      }
+      pm_publish() {
+        pm_msg="$1"
+        shift
+        pm_rc=0
+        pm_pushed=0
+        "$@" || pm_rc=$?
+        if ! pm_commit_push "$pm_msg"; then
+          echo "pluginmaster push rejected; cloning again and retrying once"
+          pm_clone
+          pm_rc=0
+          "$@" || pm_rc=$?
+          pm_commit_push "$pm_msg"
+        fi
+        if [ "$pm_pushed" = 1 ]; then pm_trigger || return 1; fi
+        return "$pm_rc"
+      }
+
+# resource_group is per project: one plugin's github-release and another plugin's promote are not serialized,
+# though both edit the pluginmaster repo; the push retry of pm_publish covers one collision.
+.plugin-github-release:
+  stage: release
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/
+      when: manual
+  # A manual job from rules defaults to allow_failure false and would hold the tag pipeline
+  # and its .post jobs (site-check, update-website) until someone starts it.
+  allow_failure: true
+  needs: [release-build, mirror-to-github]
+  resource_group: pluginmaster
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    PM_COMMIT_USER: "$RELEASE_PLUGIN CI"
+  script:
+    - test -n "$RELEASE_ALLOWED_USER" && test "$GITLAB_USER_LOGIN" = "$RELEASE_ALLOWED_USER" || { echo "this job may only be started by the release owner"; exit 1; }
+    - |
+      if [ -z "$RELEASE_API_LEVEL" ]; then
+        echo "ERROR: RELEASE_API_LEVEL is empty; the release.env report of release-build is missing."
+        exit 1
+      fi
+    - |
+      PM_BETA_ARGS=""
+      PM_MESSAGE="$RELEASE_PLUGIN $CI_COMMIT_TAG: testing channel"
+      if [ "$RELEASE_ALSO_STABLE" = "1" ]; then
+        PM_BETA_ARGS="--also-stable"
+        PM_MESSAGE="$RELEASE_PLUGIN $CI_COMMIT_TAG: testing and stable channel"
+      fi
+    - !reference [.pluginmaster-git, script]
+    - pm_clone
+    - git -C pm push --dry-run origin HEAD:master
+    - DOWNLOAD_URL="$(dotnet tool/Echotools.ReleaseTool.dll github-release --about .github/about.json --plugin "$RELEASE_PLUGIN" --tag "$CI_COMMIT_TAG" --print-download-url)"
+    - >-
+      dotnet tool/Echotools.ReleaseTool.dll pluginmaster-beta
+      --pluginmaster pm/pluginmaster.json --rollout-dir pm/rollout --plugin "$RELEASE_PLUGIN"
+      --tag "$CI_COMMIT_TAG" --api-level "$RELEASE_API_LEVEL" --download-url "$DOWNLOAD_URL"
+      $PM_BETA_ARGS --dry-run
+    - >-
+      dotnet tool/Echotools.ReleaseTool.dll github-release
+      --about .github/about.json --plugin "$RELEASE_PLUGIN" --tag "$CI_COMMIT_TAG"
+      --zip "$RELEASE_OUTPUT_DIR/latest.zip"
+      $RELEASE_CHANGELOG_ARGS
+    - >-
+      pm_publish "$PM_MESSAGE"
+      dotnet tool/Echotools.ReleaseTool.dll pluginmaster-beta
+      --pluginmaster pm/pluginmaster.json --rollout-dir pm/rollout --plugin "$RELEASE_PLUGIN"
+      --tag "$CI_COMMIT_TAG" --api-level "$RELEASE_API_LEVEL" --download-url "$DOWNLOAD_URL"
+      $PM_BETA_ARGS
+
+# Promotes every rollout file in the pluginmaster repo, not only the including plugin's.
+.plugin-pluginmaster-promote:
+  stage: release
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $PLUGINMASTER_PROMOTE == "1"
+  needs: []
+  resource_group: pluginmaster
+  variables:
+    # The tool is built from the Echotools submodule; its nested KamiToolKit is not needed.
+    GIT_SUBMODULE_STRATEGY: normal
+    PM_COMMIT_USER: Release CI
+  script:
+    - test -n "$RELEASE_ALLOWED_USER" && test "$GITLAB_USER_LOGIN" = "$RELEASE_ALLOWED_USER" || { echo "this job may only be started by the release owner"; exit 1; }
+    - dotnet publish Echotools/ReleaseTool/ReleaseTool.csproj -c Release -o tool
+    - !reference [.pluginmaster-git, script]
+    - pm_clone
+    - git -C pm push --dry-run origin HEAD:master
+    - >-
+      pm_publish "Promote testing to stable"
+      dotnet tool/Echotools.ReleaseTool.dll pluginmaster-promote
+      --pluginmaster pm/pluginmaster.json --rollout-dir pm/rollout --min-age-days 3

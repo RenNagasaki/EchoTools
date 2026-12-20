@@ -8,6 +8,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UI", "UI\UI.csproj", "{AFAE
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Echotools.Tests", "Echotools.Tests\Echotools.Tests.csproj", "{3C47EEC1-7FF0-4834-AEA1-18660128C02F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ReleaseTool", "ReleaseTool\ReleaseTool.csproj", "{FB428BB4-9568-4FB4-9981-38644FCCEF6C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ReleaseTool.Tests", "ReleaseTool.Tests\ReleaseTool.Tests.csproj", "{D63B4142-6067-450A-9A1E-1A95C8F7E30C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -26,5 +30,13 @@ Global
 		{3C47EEC1-7FF0-4834-AEA1-18660128C02F}.Debug|x64.Build.0 = Debug|x64
 		{3C47EEC1-7FF0-4834-AEA1-18660128C02F}.Release|x64.ActiveCfg = Release|x64
 		{3C47EEC1-7FF0-4834-AEA1-18660128C02F}.Release|x64.Build.0 = Release|x64
+		{FB428BB4-9568-4FB4-9981-38644FCCEF6C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FB428BB4-9568-4FB4-9981-38644FCCEF6C}.Debug|x64.Build.0 = Debug|Any CPU
+		{FB428BB4-9568-4FB4-9981-38644FCCEF6C}.Release|x64.ActiveCfg = Release|Any CPU
+		{FB428BB4-9568-4FB4-9981-38644FCCEF6C}.Release|x64.Build.0 = Release|Any CPU
+		{D63B4142-6067-450A-9A1E-1A95C8F7E30C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D63B4142-6067-450A-9A1E-1A95C8F7E30C}.Debug|x64.Build.0 = Debug|Any CPU
+		{D63B4142-6067-450A-9A1E-1A95C8F7E30C}.Release|x64.ActiveCfg = Release|Any CPU
+		{D63B4142-6067-450A-9A1E-1A95C8F7E30C}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

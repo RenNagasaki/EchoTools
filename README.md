@@ -114,6 +114,42 @@ registry.Forget(this);                             // on setup and finalize, bef
 stop the others. Use one `DropDownRegistry` per plugin. Tests can register a fake
 `IRegisteredDropDown`.
 
+## Release tool (`Echotools.ReleaseTool`)
+
+Console tool (`ReleaseTool/`, tests in `ReleaseTool.Tests/`) that releases a Dalamud plugin through
+GitLab CI, a GitHub release and a pluginmaster testing channel. Run it as
+`dotnet tool/Echotools.ReleaseTool.dll <command>` after `dotnet publish Echotools/ReleaseTool/ReleaseTool.csproj -c Release -o tool`.
+
+| Command | What it does |
+|---|---|
+| `check-inputs` | Tag equals csproj `<Version>` and manifest `AssemblyVersion`; changelog present; `<plugin>.dll` and `<plugin>.json` at the zip root; writes `RELEASE_API_LEVEL` to `--env-out`. `--checklist` is optional. |
+| `github-release` | Creates or finishes the GitHub release `<plugin> - v.<tag>` with `latest.zip` and the changelog as body, then publishes it as Latest. `--print-download-url` prints the asset URL only. |
+| `pluginmaster-beta` | Writes the version into the pluginmaster testing channel and a rollout file. `--also-stable` writes the stable channel too; `--dry-run` writes nothing. |
+| `pluginmaster-promote` | Moves every rollout file's version to stable once it has been in testing for `--min-age-days`. |
+
+Changelogs: `--changelogs <dir>` reads `v<tag>_EN.txt` and `v<tag>_DE.txt` (and requires their
+`EmbeddedResource` lines in the csproj); `--changelog <file.md>` reads one Markdown file whose first
+line is `# <plugin> <tag>`, and the rest becomes the release body. Give exactly one of them.
+
+### CI template
+
+`ci/plugin-release.gitlab-ci.yml` holds hidden jobs for a plugin's `.gitlab-ci.yml`:
+`.echotools-ref-check`, `.plugin-release-build`, `.plugin-github-release`,
+`.plugin-pluginmaster-promote` and the shell helpers `.pluginmaster-git`. The variables it reads are
+listed at the top of the file.
+
+Include rule: the include `ref` is the literal full 40-character SHA of the commit the plugin's
+`Echotools` submodule points to, and `ECHOTOOLS_REF` holds the same SHA. `.echotools-ref-check`
+fails when the submodule commit, `ECHOTOOLS_REF` and the include line disagree, so the template and
+the tool it builds always come from the same commit:
+
+```yaml
+include:
+  - project: echotools/echotools
+    ref: 0123456789abcdef0123456789abcdef01234567
+    file: ci/plugin-release.gitlab-ci.yml
+```
+
 ## Building and tests
 
 ```bash
